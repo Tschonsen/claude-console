@@ -1,9 +1,8 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import path from 'path'
-import { spawn, ChildProcessWithoutNullStreams } from 'child_process'
 
 let mainWindow: BrowserWindow | null = null
-let claudeProcess: ChildProcessWithoutNullStreams | null = null
+let ptyProcess: any = null // node-pty types loaded dynamically
 
 const isDev = process.env.NODE_ENV !== 'production'
 
@@ -30,69 +29,80 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null
-    killClaude()
+    killPty()
   })
 }
 
-// Spawn Claude Code CLI as a child process
-function spawnClaude(cwd: string) {
-  killClaude()
+function spawnPty(cwd: string) {
+  killPty()
 
-  claudeProcess = spawn('claude', [], {
-    cwd,
-    shell: true,
-    env: { ...process.env, FORCE_COLOR: '0' }, // disable color codes for clean parsing
+  // Dynamic require because node-pty is a native module
+  const pty = require('node-pty')
+
+  const shell = process.platform === 'win32' ? 'powershell.exe' : 'bash'
+
+  ptyProcess = pty.spawn(shell, [], {
+    name: 'xterm-256color',
+    cols: 120,
+    rows: 30,
+    cwd: cwd,
+    env: process.env,
   })
 
-  claudeProcess.stdout.on('data', (data: Buffer) => {
-    const text = data.toString()
-    mainWindow?.webContents.send('claude:stdout', text)
+  ptyProcess.onData((data: string) => {
+    mainWindow?.webContents.send('terminal:data', data)
   })
 
-  claudeProcess.stderr.on('data', (data: Buffer) => {
-    const text = data.toString()
-    mainWindow?.webContents.send('claude:stderr', text)
+  ptyProcess.onExit(({ exitCode }: { exitCode: number }) => {
+    mainWindow?.webContents.send('terminal:exit', exitCode)
+    ptyProcess = null
   })
 
-  claudeProcess.on('exit', (code: number | null) => {
-    mainWindow?.webContents.send('claude:exit', code)
-    claudeProcess = null
-  })
+  // Send initial command to start claude
+  setTimeout(() => {
+    ptyProcess?.write('claude\r')
+  }, 500)
 }
 
-function killClaude() {
-  if (claudeProcess) {
-    claudeProcess.kill()
-    claudeProcess = null
+function killPty() {
+  if (ptyProcess) {
+    ptyProcess.kill()
+    ptyProcess = null
   }
 }
 
-// IPC handlers — React frontend talks to Electron main process
-ipcMain.handle('claude:start', (_event, cwd: string) => {
-  spawnClaude(cwd)
+// IPC handlers
+ipcMain.handle('terminal:start', (_event, cwd: string) => {
+  spawnPty(cwd)
   return true
 })
 
-ipcMain.handle('claude:send', (_event, input: string) => {
-  if (claudeProcess?.stdin.writable) {
-    claudeProcess.stdin.write(input + '\n')
+ipcMain.handle('terminal:write', (_event, data: string) => {
+  if (ptyProcess) {
+    ptyProcess.write(data)
     return true
   }
   return false
 })
 
-ipcMain.handle('claude:stop', () => {
-  killClaude()
+ipcMain.handle('terminal:resize', (_event, cols: number, rows: number) => {
+  if (ptyProcess) {
+    ptyProcess.resize(cols, rows)
+  }
+})
+
+ipcMain.handle('terminal:stop', () => {
+  killPty()
   return true
 })
 
-ipcMain.handle('claude:isRunning', () => {
-  return claudeProcess !== null && !claudeProcess.killed
+ipcMain.handle('terminal:isRunning', () => {
+  return ptyProcess !== null
 })
 
 app.whenReady().then(createWindow)
 
 app.on('window-all-closed', () => {
-  killClaude()
+  killPty()
   app.quit()
 })

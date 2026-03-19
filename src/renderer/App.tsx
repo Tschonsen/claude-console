@@ -1,103 +1,32 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useCallback } from 'react'
 import FileTree from './components/FileTree'
 import NotesPanel from './components/NotesPanel'
 import MemoryViewer from './components/MemoryViewer'
 import ContextMeter from './components/ContextMeter'
 import ModeSelector, { MODES } from './components/ModeSelector'
-
-// Type declaration for the preload API
-declare global {
-  interface Window {
-    claude: {
-      start: (cwd: string) => Promise<boolean>
-      send: (input: string) => Promise<boolean>
-      stop: () => Promise<boolean>
-      isRunning: () => Promise<boolean>
-      onStdout: (cb: (data: string) => void) => void
-      onStderr: (cb: (data: string) => void) => void
-      onExit: (cb: (code: number | null) => void) => void
-      removeAllListeners: () => void
-    }
-  }
-}
+import TerminalComponent from './components/Terminal'
 
 export default function App() {
-  const [output, setOutput] = useState<string[]>([])
-  const [input, setInput] = useState('')
   const [isRunning, setIsRunning] = useState(false)
-  const [isThinking, setIsThinking] = useState(false)
-  const [thinkingText, setThinkingText] = useState('')
   const [cwd, setCwd] = useState('C:\\Users\\wirsc\\Desktop')
   const [activeMode, setActiveMode] = useState('chat')
-  const outputRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  // Connect to Claude process output
-  useEffect(() => {
-    if (!window.claude) return
-
-    window.claude.onStdout((data) => {
-      // Parse thinking state
-      if (data.includes('Thinking') || data.includes('Pondering') || data.includes('Analyzing')) {
-        setIsThinking(true)
-        setThinkingText(data.trim())
-      } else if (data.includes('─') || data.length > 20) {
-        setIsThinking(false)
-      }
-
-      setOutput(prev => [...prev, data])
-    })
-
-    window.claude.onStderr((data) => {
-      setOutput(prev => [...prev, `⚠ ${data}`])
-    })
-
-    window.claude.onExit((code) => {
-      setOutput(prev => [...prev, `\n[Claude exited with code ${code}]\n`])
-      setIsRunning(false)
-      setIsThinking(false)
-    })
-
-    return () => window.claude.removeAllListeners()
-  }, [])
-
-  // Auto-scroll terminal
-  useEffect(() => {
-    if (outputRef.current) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight
-    }
-  }, [output])
 
   const startClaude = useCallback(async () => {
-    if (!window.claude) return
-    setOutput([`Starting Claude Code in ${cwd}...\n`])
-    await window.claude.start(cwd)
+    if (!window.terminal) return
+    await window.terminal.start(cwd)
     setIsRunning(true)
-    inputRef.current?.focus()
   }, [cwd])
 
-  const sendInput = useCallback(async () => {
-    if (!input.trim() || !window.claude) return
-    const mode = MODES.find(m => m.id === activeMode)
-    const prefix = mode?.prefix || ''
-    const fullMessage = prefix + input
-    setOutput(prev => [...prev, `> ${input}\n`])
-    await window.claude.send(fullMessage)
-    setInput('')
-  }, [input, activeMode])
-
-  const sendAction = useCallback(async (action: string) => {
-    if (!window.claude) return
-    setOutput(prev => [...prev, `[Action: ${action}]\n`])
-    await window.claude.send(action)
+  const sendToTerminal = useCallback(async (text: string) => {
+    if (!window.terminal) return
+    await window.terminal.write(text + '\r')
   }, [])
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      sendInput()
-    }
-  }
+  const sendWithMode = useCallback(async (text: string) => {
+    const mode = MODES.find(m => m.id === activeMode)
+    const prefix = mode?.prefix || ''
+    await sendToTerminal(prefix + text)
+  }, [activeMode, sendToTerminal])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
@@ -105,7 +34,7 @@ export default function App() {
       <div className="context-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>◆ Claude Console</span>
-          <span>{isRunning ? '🟢 Connected' : '⚫ Disconnected'}</span>
+          <span>{isRunning ? '🟢 Running' : '⚫ Stopped'}</span>
           <span style={{ color: 'var(--text-dim)' }}>{cwd}</span>
         </div>
         <ContextMeter percent={0} />
@@ -116,17 +45,9 @@ export default function App() {
         <ModeSelector activeMode={activeMode} onChange={setActiveMode} />
       )}
 
-      {/* Thinking indicator */}
-      {isThinking && (
-        <div className="thinking-bar">
-          <div className="thinking-dot" />
-          <span>{thinkingText || 'Thinking...'}</span>
-        </div>
-      )}
-
       {/* Main layout */}
       <div className="app-layout">
-        {/* Left sidebar — File tree */}
+        {/* Left sidebar */}
         <div className="sidebar-left">
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Files</div>
@@ -134,61 +55,47 @@ export default function App() {
           </div>
         </div>
 
-        {/* Center — Terminal */}
+        {/* Center — Real terminal */}
         <div className="main-area">
-          <div className="terminal-container">
-            <div className="terminal-output" ref={outputRef}>
-              {!isRunning ? (
-                <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-dim)' }}>
-                  <div style={{ fontSize: 24, marginBottom: 12 }}>◆ Claude Console</div>
-                  <div style={{ marginBottom: 20 }}>Custom wrapper for Claude Code CLI</div>
-                  <input
-                    type="text"
-                    value={cwd}
-                    onChange={(e) => setCwd(e.target.value)}
-                    placeholder="Working directory..."
-                    style={{
-                      background: 'var(--bg-input)', border: '1px solid var(--border)',
-                      borderRadius: 4, padding: '8px 12px', color: 'var(--text-primary)',
-                      width: 400, marginBottom: 12, fontSize: 13, outline: 'none',
-                    }}
-                  />
-                  <br />
-                  <button className="btn btn-approve" onClick={startClaude} style={{ fontSize: 14, padding: '10px 24px' }}>
-                    Start Claude Code
-                  </button>
-                </div>
-              ) : (
-                output.map((line, i) => <span key={i}>{line}</span>)
-              )}
+          {!isRunning ? (
+            <div style={{
+              flex: 1, display: 'flex', flexDirection: 'column',
+              alignItems: 'center', justifyContent: 'center',
+              background: 'var(--terminal-bg)',
+            }}>
+              <div style={{ fontSize: 32, marginBottom: 8, color: 'var(--accent-blue)' }}>◆</div>
+              <div style={{ fontSize: 20, marginBottom: 4, color: 'var(--text-primary)' }}>Claude Console</div>
+              <div style={{ fontSize: 13, marginBottom: 24, color: 'var(--text-dim)' }}>Desktop wrapper for Claude Code</div>
+              <input
+                type="text"
+                value={cwd}
+                onChange={(e) => setCwd(e.target.value)}
+                placeholder="Working directory..."
+                style={{
+                  background: 'var(--bg-input)', border: '1px solid var(--border)',
+                  borderRadius: 4, padding: '10px 14px', color: 'var(--text-primary)',
+                  width: 450, marginBottom: 16, fontSize: 13, outline: 'none',
+                  textAlign: 'center',
+                }}
+              />
+              <button
+                className="btn btn-approve"
+                onClick={startClaude}
+                style={{ fontSize: 14, padding: '10px 32px' }}
+              >
+                Start Claude Code
+              </button>
             </div>
-
-            {isRunning && (
-              <div className="terminal-input-row">
-                <span style={{ color: MODES.find(m => m.id === activeMode)?.color || 'var(--accent-blue)', fontSize: 11 }}>
-                  {MODES.find(m => m.id === activeMode)?.icon} {activeMode.toUpperCase()}
-                </span>
-                <span style={{ color: 'var(--text-dim)' }}>❯</span>
-                <input
-                  ref={inputRef}
-                  className="terminal-input"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Type a message to Claude..."
-                  autoFocus
-                />
-                <button className="btn" onClick={sendInput}>Send</button>
-              </div>
-            )}
-          </div>
+          ) : (
+            <TerminalComponent isRunning={isRunning} />
+          )}
         </div>
 
-        {/* Right sidebar — Notes + Memory */}
+        {/* Right sidebar */}
         <div className="sidebar-right">
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Notes & Queue</div>
-            <NotesPanel onSendNote={(note) => sendAction(note)} />
+            <NotesPanel onSendNote={(note) => sendWithMode(note)} />
           </div>
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Memory</div>
@@ -200,15 +107,21 @@ export default function App() {
       {/* Bottom action bar */}
       {isRunning && (
         <div className="action-bar">
-          <button className="btn btn-approve" onClick={() => sendAction('y')}>✅ Approve</button>
-          <button className="btn btn-deny" onClick={() => sendAction('n')}>❌ Deny</button>
-          <button className="btn btn-skip" onClick={() => sendAction('skip')}>⏭ Skip</button>
-          <button className="btn" onClick={() => sendAction('y')} style={{ marginLeft: 12 }}>
-            Approve All
-          </button>
+          <button className="btn btn-approve" onClick={() => sendToTerminal('y')}>✅ Approve</button>
+          <button className="btn btn-deny" onClick={() => sendToTerminal('n')}>❌ Deny</button>
+          <button className="btn btn-skip" onClick={() => sendToTerminal('\x03')}>⏭ Cancel</button>
           <div style={{ flex: 1 }} />
-          <button className="btn btn-deny" onClick={async () => { await window.claude?.stop(); setIsRunning(false) }}>
-            Stop Claude
+          <span style={{
+            fontSize: 11, color: MODES.find(m => m.id === activeMode)?.color,
+          }}>
+            {MODES.find(m => m.id === activeMode)?.icon} {activeMode.toUpperCase()} mode
+          </span>
+          <div style={{ flex: 1 }} />
+          <button className="btn btn-deny" onClick={async () => {
+            await window.terminal?.stop()
+            setIsRunning(false)
+          }}>
+            Stop
           </button>
         </div>
       )}

@@ -1,27 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-// Expose safe API to the React renderer
-contextBridge.exposeInMainWorld('claude', {
-  start: (cwd: string) => ipcRenderer.invoke('claude:start', cwd),
-  send: (input: string) => ipcRenderer.invoke('claude:send', input),
-  stop: () => ipcRenderer.invoke('claude:stop'),
-  isRunning: () => ipcRenderer.invoke('claude:isRunning'),
+contextBridge.exposeInMainWorld('terminal', {
+  start: (cwd: string) => ipcRenderer.invoke('terminal:start', cwd),
+  write: (data: string) => ipcRenderer.invoke('terminal:write', data),
+  resize: (cols: number, rows: number) => ipcRenderer.invoke('terminal:resize', cols, rows),
+  stop: () => ipcRenderer.invoke('terminal:stop'),
+  isRunning: () => ipcRenderer.invoke('terminal:isRunning'),
 
-  // Listen for Claude output
-  onStdout: (callback: (data: string) => void) => {
-    ipcRenderer.on('claude:stdout', (_event, data) => callback(data))
+  onData: (callback: (data: string) => void) => {
+    ipcRenderer.on('terminal:data', (_event, data) => callback(data))
   },
-  onStderr: (callback: (data: string) => void) => {
-    ipcRenderer.on('claude:stderr', (_event, data) => callback(data))
+  onExit: (callback: (code: number) => void) => {
+    ipcRenderer.on('terminal:exit', (_event, code) => callback(code))
   },
-  onExit: (callback: (code: number | null) => void) => {
-    ipcRenderer.on('claude:exit', (_event, code) => callback(code))
-  },
-
-  // Cleanup listeners
   removeAllListeners: () => {
-    ipcRenderer.removeAllListeners('claude:stdout')
-    ipcRenderer.removeAllListeners('claude:stderr')
-    ipcRenderer.removeAllListeners('claude:exit')
+    ipcRenderer.removeAllListeners('terminal:data')
+    ipcRenderer.removeAllListeners('terminal:exit')
   },
 })
