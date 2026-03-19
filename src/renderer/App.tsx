@@ -3,6 +3,7 @@ import FileTree from './components/FileTree'
 import NotesPanel from './components/NotesPanel'
 import MemoryViewer from './components/MemoryViewer'
 import ContextMeter from './components/ContextMeter'
+import ModeSelector, { MODES } from './components/ModeSelector'
 
 // Type declaration for the preload API
 declare global {
@@ -27,6 +28,7 @@ export default function App() {
   const [isThinking, setIsThinking] = useState(false)
   const [thinkingText, setThinkingText] = useState('')
   const [cwd, setCwd] = useState('C:\\Users\\wirsc\\Desktop')
+  const [activeMode, setActiveMode] = useState('chat')
   const outputRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -76,10 +78,13 @@ export default function App() {
 
   const sendInput = useCallback(async () => {
     if (!input.trim() || !window.claude) return
+    const mode = MODES.find(m => m.id === activeMode)
+    const prefix = mode?.prefix || ''
+    const fullMessage = prefix + input
     setOutput(prev => [...prev, `> ${input}\n`])
-    await window.claude.send(input)
+    await window.claude.send(fullMessage)
     setInput('')
-  }, [input])
+  }, [input, activeMode])
 
   const sendAction = useCallback(async (action: string) => {
     if (!window.claude) return
@@ -105,6 +110,11 @@ export default function App() {
         </div>
         <ContextMeter percent={0} />
       </div>
+
+      {/* Mode selector */}
+      {isRunning && (
+        <ModeSelector activeMode={activeMode} onChange={setActiveMode} />
+      )}
 
       {/* Thinking indicator */}
       {isThinking && (
@@ -155,7 +165,10 @@ export default function App() {
 
             {isRunning && (
               <div className="terminal-input-row">
-                <span style={{ color: 'var(--accent-blue)' }}>❯</span>
+                <span style={{ color: MODES.find(m => m.id === activeMode)?.color || 'var(--accent-blue)', fontSize: 11 }}>
+                  {MODES.find(m => m.id === activeMode)?.icon} {activeMode.toUpperCase()}
+                </span>
+                <span style={{ color: 'var(--text-dim)' }}>❯</span>
                 <input
                   ref={inputRef}
                   className="terminal-input"
