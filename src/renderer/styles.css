@@ -1,0 +1,333 @@
+/* Claude Console — Dark Bloomberg-style theme */
+
+:root {
+  --bg-primary: #0a0a0f;
+  --bg-secondary: #12121a;
+  --bg-panel: #16161f;
+  --bg-input: #1a1a25;
+  --border: #2a2a3a;
+  --border-bright: #3a3a5a;
+  --text-primary: #e0e0e8;
+  --text-secondary: #888898;
+  --text-dim: #555568;
+  --accent-blue: #4a9eff;
+  --accent-green: #00d68f;
+  --accent-red: #ff4757;
+  --accent-yellow: #ffc107;
+  --accent-purple: #a855f7;
+  --terminal-bg: #0c0c12;
+  --terminal-text: #c8c8d4;
+  --scrollbar-bg: #16161f;
+  --scrollbar-thumb: #2a2a3a;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  overflow: hidden;
+  height: 100vh;
+}
+
+#root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Layout */
+.app-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+/* Sidebar (left) */
+.sidebar-left {
+  width: 260px;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+}
+
+/* Main area (center) */
+.main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Terminal */
+.terminal-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--terminal-bg);
+  overflow: hidden;
+}
+
+.terminal-output {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+  font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--terminal-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-input-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--bg-input);
+  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+
+.terminal-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  font-size: 13px;
+}
+
+/* Sidebar (right) */
+.sidebar-right {
+  width: 300px;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+}
+
+/* Action bar (bottom) */
+.action-bar {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+
+/* Buttons */
+.btn {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  user-select: none;
+}
+
+.btn:hover {
+  background: var(--bg-input);
+  border-color: var(--border-bright);
+}
+
+.btn-approve {
+  background: rgba(0, 214, 143, 0.15);
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+.btn-approve:hover {
+  background: rgba(0, 214, 143, 0.25);
+}
+
+.btn-deny {
+  background: rgba(255, 71, 87, 0.15);
+  border-color: var(--accent-red);
+  color: var(--accent-red);
+}
+.btn-deny:hover {
+  background: rgba(255, 71, 87, 0.25);
+}
+
+.btn-skip {
+  background: rgba(255, 193, 7, 0.15);
+  border-color: var(--accent-yellow);
+  color: var(--accent-yellow);
+}
+.btn-skip:hover {
+  background: rgba(255, 193, 7, 0.25);
+}
+
+/* Context bar */
+.context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.context-meter {
+  height: 4px;
+  width: 120px;
+  background: var(--bg-input);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.context-meter-fill {
+  height: 100%;
+  background: var(--accent-blue);
+  transition: width 0.3s;
+  border-radius: 2px;
+}
+
+/* Notes */
+.notes-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.notes-input {
+  width: 100%;
+  flex: 1;
+  background: var(--bg-input);
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  padding: 8px;
+  resize: none;
+  font-family: 'Segoe UI', sans-serif;
+}
+
+.notes-queue {
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.note-item {
+  padding: 6px 8px;
+  margin: 2px 0;
+  background: var(--bg-input);
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  border-left: 3px solid var(--accent-purple);
+}
+
+/* Memory viewer */
+.memory-content {
+  padding: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow-y: auto;
+  max-height: 200px;
+}
+
+.memory-item {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* File tree */
+.file-tree {
+  overflow-y: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-family: 'Cascadia Code', monospace;
+}
+
+.file-item {
+  padding: 2px 4px;
+  cursor: default;
+  border-radius: 2px;
+}
+.file-item:hover {
+  background: var(--bg-input);
+}
+.file-modified { color: var(--accent-yellow); }
+.file-added { color: var(--accent-green); }
+.file-deleted { color: var(--accent-red); }
+
+/* Thinking indicator */
+.thinking-bar {
+  padding: 6px 12px;
+  background: rgba(74, 158, 255, 0.08);
+  border-bottom: 1px solid rgba(74, 158, 255, 0.2);
+  font-size: 12px;
+  color: var(--accent-blue);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.thinking-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent-blue);
+  border-radius: 50%;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-bright);
+}
