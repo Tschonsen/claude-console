@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useCallback } from 'react'
 import { Terminal as XTerm } from 'xterm'
 import { FitAddon } from 'xterm-addon-fit'
 import 'xterm/css/xterm.css'
@@ -20,12 +20,62 @@ declare global {
 
 interface TerminalProps {
   isRunning: boolean
+  onThinkingChange?: (isThinking: boolean) => void
+  onContextChange?: (percent: number) => void
 }
 
-export default function TerminalComponent({ isRunning }: TerminalProps) {
+export default function TerminalComponent({ isRunning, onThinkingChange, onContextChange }: TerminalProps) {
   const termRef = useRef<HTMLDivElement>(null)
   const xtermRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const thinkingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const parseTerminalOutput = useCallback((data: string) => {
+    // Detect thinking: spinner chars that Claude Code uses
+    const hasSpinner = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(data)
+
+    // Detect done: prompt char (❯ or >) at end, or a bullet point (●) starting a response
+    const hasPrompt = /[❯›>]\s*$/.test(data)
+    const hasResponse = /●/.test(data)
+
+    if (hasSpinner && !hasResponse && !hasPrompt) {
+      onThinkingChange?.(true)
+      // Auto-clear thinking after 2s if no new spinner arrives
+      if (thinkingTimeout.current) clearTimeout(thinkingTimeout.current)
+      thinkingTimeout.current = setTimeout(() => onThinkingChange?.(false), 2000)
+    }
+
+    if (hasPrompt || hasResponse) {
+      onThinkingChange?.(false)
+      if (thinkingTimeout.current) clearTimeout(thinkingTimeout.current)
+    }
+
+    // Parse context/token usage from Claude Code output
+    // Matches: "3-5%", "45%", "3%" near context/Kontext/Token
+    const contextMatch = data.match(/(\d+)(?:-\d+)?%\s*(?:of\s*|meines\s*|des\s*)?(?:context|kontext|token)/i)
+    if (contextMatch) {
+      onContextChange?.(parseInt(contextMatch[1]))
+    }
+
+    // Also match "X% context" or standalone percentages near token keywords
+    const tokenMatch = data.match(/(\d+(?:\.\d+)?)[kK]\s*\/\s*(\d+(?:\.\d+)?)[kK]/i)
+    if (tokenMatch) {
+      const used = parseFloat(tokenMatch[1])
+      const total = parseFloat(tokenMatch[2])
+      if (total > 0) {
+        onContextChange?.(Math.round((used / total) * 100))
+      }
+    }
+
+    // Match Claude's status bar format: "XX% of context used"
+    const statusMatch = data.match(/(\d+)%/g)
+    if (statusMatch && /context|kontext|token/i.test(data)) {
+      const pct = parseInt(statusMatch[0])
+      if (pct > 0 && pct <= 100) {
+        onContextChange?.(pct)
+      }
+    }
+  }, [onThinkingChange, onContextChange])
 
   useEffect(() => {
     if (!termRef.current) return
@@ -64,7 +114,10 @@ export default function TerminalComponent({ isRunning }: TerminalProps) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(termRef.current)
-    fit.fit()
+    // Delay fit to ensure container has dimensions
+    requestAnimationFrame(() => {
+      try { fit.fit() } catch {}
+    })
 
     xtermRef.current = term
     fitRef.current = fit
@@ -77,10 +130,12 @@ export default function TerminalComponent({ isRunning }: TerminalProps) {
     // Receive PTY output
     window.terminal?.onData((data) => {
       term.write(data)
+      parseTerminalOutput(data)
     })
 
     window.terminal?.onExit((code) => {
       term.write(`\r\n\x1b[31m[Process exited with code ${code}]\x1b[0m\r\n`)
+      onThinkingChange?.(false)
     })
 
     // Handle resize
@@ -106,6 +161,8 @@ export default function TerminalComponent({ isRunning }: TerminalProps) {
         flex: 1,
         padding: 4,
         background: '#0c0c12',
+        position: 'relative',
+        overflow: 'hidden',
       }}
     />
   )

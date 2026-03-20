@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 
-interface Note {
+export interface Note {
   id: number
   text: string
   type: 'question' | 'feedback' | 'reminder'
@@ -9,9 +9,10 @@ interface Note {
 
 interface NotesPanelProps {
   onSendNote: (note: string) => void
+  onNotesChange?: (notes: Note[]) => void
 }
 
-export default function NotesPanel({ onSendNote }: NotesPanelProps) {
+export default function NotesPanel({ onSendNote, onNotesChange }: NotesPanelProps) {
   const [notes, setNotes] = useState<Note[]>(() => {
     const saved = localStorage.getItem('claude-console-notes')
     return saved ? JSON.parse(saved) : []
@@ -19,10 +20,11 @@ export default function NotesPanel({ onSendNote }: NotesPanelProps) {
   const [input, setInput] = useState('')
   const [noteType, setNoteType] = useState<Note['type']>('reminder')
 
-  // Persist notes
+  // Persist notes & notify parent
   useEffect(() => {
     localStorage.setItem('claude-console-notes', JSON.stringify(notes))
-  }, [notes])
+    onNotesChange?.(notes)
+  }, [notes, onNotesChange])
 
   const addNote = () => {
     if (!input.trim()) return

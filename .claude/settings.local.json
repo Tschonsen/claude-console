@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /c/Users/wirsc/Desktop/ClaudeConsole -not -path */node_modules/* -not -path */dist/* -type f)",
+      "Bash(npx tsc:*)",
+      "Bash(npm run:*)",
+      "Bash(taskkill //F //IM electron.exe)",
+      "Bash(git add:*)"
+    ]
+  }
+}

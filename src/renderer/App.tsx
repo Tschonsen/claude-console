@@ -1,32 +1,67 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useRef } from 'react'
 import FileTree from './components/FileTree'
-import NotesPanel from './components/NotesPanel'
+import NotesPanel, { Note } from './components/NotesPanel'
 import MemoryViewer from './components/MemoryViewer'
 import ContextMeter from './components/ContextMeter'
 import ModeSelector, { MODES } from './components/ModeSelector'
 import TerminalComponent from './components/Terminal'
 
+// Direct PTY write helper — bypasses React state
+async function ptyWrite(data: string): Promise<boolean> {
+  try {
+    const result = await window.terminal.write(data)
+    console.log('[CC] ptyWrite sent:', JSON.stringify(data), 'result:', result)
+    return result
+  } catch (err) {
+    console.error('[CC] ptyWrite error:', err)
+    return false
+  }
+}
+
 export default function App() {
   const [isRunning, setIsRunning] = useState(false)
-  const [cwd, setCwd] = useState('C:\\Users\\wirsc\\Desktop')
+  const [cwd, setCwd] = useState(() => {
+    return localStorage.getItem('claude-console-cwd') || 'C:\\'
+  })
   const [activeMode, setActiveMode] = useState('chat')
+  const [notes, setNotes] = useState<Note[]>([])
+  const [isThinking, setIsThinking] = useState(false)
+  const [contextPercent, setContextPercent] = useState(0)
+  const [lastAction, setLastAction] = useState('')
 
   const startClaude = useCallback(async () => {
     if (!window.terminal) return
+    localStorage.setItem('claude-console-cwd', cwd)
     await window.terminal.start(cwd)
     setIsRunning(true)
   }, [cwd])
 
   const sendToTerminal = useCallback(async (text: string) => {
-    if (!window.terminal) return
-    await window.terminal.write(text + '\r')
+    await ptyWrite(text + '\r')
   }, [])
 
   const sendWithMode = useCallback(async (text: string) => {
-    const mode = MODES.find(m => m.id === activeMode)
+    // Read modes fresh from localStorage to get latest custom prefixes
+    let modes = MODES
+    try {
+      const saved = localStorage.getItem('claude-console-modes')
+      if (saved) modes = JSON.parse(saved)
+    } catch {}
+    const mode = modes.find((m: any) => m.id === activeMode)
     const prefix = mode?.prefix || ''
-    await sendToTerminal(prefix + text)
-  }, [activeMode, sendToTerminal])
+    await ptyWrite(prefix + text + '\r')
+  }, [activeMode])
+
+  const handleAction = useCallback(async (action: string, data: string) => {
+    setLastAction(action)
+    await ptyWrite(data)
+    setTimeout(() => setLastAction(''), 1000)
+  }, [])
+
+  const handleFileClick = useCallback(async (filePath: string) => {
+    console.log('FILE CLICKED:', filePath)
+    await ptyWrite(filePath)
+  }, [])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
@@ -37,12 +72,30 @@ export default function App() {
           <span>{isRunning ? '🟢 Running' : '⚫ Stopped'}</span>
           <span style={{ color: 'var(--text-dim)' }}>{cwd}</span>
         </div>
-        <ContextMeter percent={0} />
+        <ContextMeter percent={contextPercent} />
       </div>
 
       {/* Mode selector */}
       {isRunning && (
-        <ModeSelector activeMode={activeMode} onChange={setActiveMode} />
+        <ModeSelector activeMode={activeMode} onChange={(modeId) => {
+          setActiveMode(modeId)
+          // Send mode instruction to Claude
+          let modes = MODES
+          try {
+            const saved = localStorage.getItem('claude-console-modes')
+            if (saved) modes = JSON.parse(saved)
+          } catch {}
+          const mode = modes.find((m: any) => m.id === modeId)
+          if (mode?.prefix) ptyWrite(mode.prefix + '\r')
+        }} />
+      )}
+
+      {/* Thinking indicator */}
+      {isRunning && isThinking && (
+        <div className="thinking-bar">
+          <div className="thinking-dot" />
+          <span>Claude is thinking...</span>
+        </div>
       )}
 
       {/* Main layout */}
@@ -51,7 +104,7 @@ export default function App() {
         <div className="sidebar-left">
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Files</div>
-            <FileTree cwd={cwd} />
+            <FileTree cwd={cwd} isRunning={isRunning} onFileClick={handleFileClick} onFolderSelect={(p) => setCwd(p)} />
           </div>
         </div>
 
@@ -87,7 +140,11 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <TerminalComponent isRunning={isRunning} />
+            <TerminalComponent
+              isRunning={isRunning}
+              onThinkingChange={setIsThinking}
+              onContextChange={setContextPercent}
+            />
           )}
         </div>
 
@@ -95,7 +152,7 @@ export default function App() {
         <div className="sidebar-right">
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Notes & Queue</div>
-            <NotesPanel onSendNote={(note) => sendWithMode(note)} />
+            <NotesPanel onSendNote={(note) => sendWithMode(note)} onNotesChange={setNotes} />
           </div>
           <div className="panel" style={{ flex: 1 }}>
             <div className="panel-header">Memory</div>
@@ -107,15 +164,42 @@ export default function App() {
       {/* Bottom action bar */}
       {isRunning && (
         <div className="action-bar">
-          <button className="btn btn-approve" onClick={() => sendToTerminal('y')}>✅ Approve</button>
-          <button className="btn btn-deny" onClick={() => sendToTerminal('n')}>❌ Deny</button>
-          <button className="btn btn-skip" onClick={() => sendToTerminal('\x03')}>⏭ Cancel</button>
+          <button
+            className="btn btn-approve"
+            style={lastAction === 'approve' ? { outline: '2px solid var(--accent-green)' } : {}}
+            onClick={() => handleAction('approve', '\r')}
+          >
+            ✅ Approve
+          </button>
+          <button
+            className="btn btn-approve"
+            style={lastAction === 'approve-all' ? { outline: '2px solid var(--accent-green)' } : {}}
+            onClick={() => handleAction('approve-all', '\x1b[B\r')}
+          >
+            ✅✅ Approve All
+          </button>
+          <button
+            className="btn btn-deny"
+            style={lastAction === 'deny' ? { outline: '2px solid var(--accent-red)' } : {}}
+            onClick={() => handleAction('deny', '\x1b[B\x1b[B\r')}
+          >
+            ❌ Deny
+          </button>
+          <button
+            className="btn btn-skip"
+            style={lastAction === 'cancel' ? { outline: '2px solid var(--accent-yellow)' } : {}}
+            onClick={() => handleAction('cancel', '\x1b')}
+          >
+            ⏭ Cancel
+          </button>
           <div style={{ flex: 1 }} />
-          <span style={{
-            fontSize: 11, color: MODES.find(m => m.id === activeMode)?.color,
-          }}>
-            {MODES.find(m => m.id === activeMode)?.icon} {activeMode.toUpperCase()} mode
-          </span>
+          <button
+            className="btn"
+            style={{ fontSize: 11, padding: '4px 10px', borderColor: 'var(--accent-purple)', color: 'var(--accent-purple)' }}
+            onClick={() => ptyWrite('Save your memory\r')}
+          >
+            💾 Save Memory
+          </button>
           <div style={{ flex: 1 }} />
           <button className="btn btn-deny" onClick={async () => {
             await window.terminal?.stop()
