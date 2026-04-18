@@ -1,21 +1,23 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-contextBridge.exposeInMainWorld('terminal', {
-  start: (cwd: string) => ipcRenderer.invoke('terminal:start', cwd),
-  write: (data: string) => ipcRenderer.invoke('terminal:write', data),
-  resize: (cols: number, rows: number) => ipcRenderer.invoke('terminal:resize', cols, rows),
-  stop: () => ipcRenderer.invoke('terminal:stop'),
-  isRunning: () => ipcRenderer.invoke('terminal:isRunning'),
+// Unified session-based API
+contextBridge.exposeInMainWorld('sessions', {
+  create: (cwd: string, label?: string) => ipcRenderer.invoke('session:create', cwd, label),
+  write: (sessionId: string, data: string) => ipcRenderer.invoke('session:write', sessionId, data),
+  resize: (sessionId: string, cols: number, rows: number) => ipcRenderer.invoke('session:resize', sessionId, cols, rows),
+  close: (sessionId: string) => ipcRenderer.invoke('session:close', sessionId),
+  list: () => ipcRenderer.invoke('session:list'),
 
-  onData: (callback: (data: string) => void) => {
-    ipcRenderer.on('terminal:data', (_event, data) => callback(data))
+  onData: (callback: (sessionId: string, data: string) => void) => {
+    const handler = (_event: any, sessionId: string, data: string) => callback(sessionId, data)
+    ipcRenderer.on('terminal:data', handler)
+    // Return cleanup function
+    return () => ipcRenderer.removeListener('terminal:data', handler)
   },
-  onExit: (callback: (code: number) => void) => {
-    ipcRenderer.on('terminal:exit', (_event, code) => callback(code))
-  },
-  removeAllListeners: () => {
-    ipcRenderer.removeAllListeners('terminal:data')
-    ipcRenderer.removeAllListeners('terminal:exit')
+  onExit: (callback: (sessionId: string, code: number) => void) => {
+    const handler = (_event: any, sessionId: string, code: number) => callback(sessionId, code)
+    ipcRenderer.on('terminal:exit', handler)
+    return () => ipcRenderer.removeListener('terminal:exit', handler)
   },
 })
 

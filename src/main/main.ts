@@ -4,8 +4,16 @@ import { execSync } from 'child_process'
 import fs from 'fs'
 
 let mainWindow: BrowserWindow | null = null
-let ptyProcess: any = null // node-pty types loaded dynamically
-let currentCwd: string = ''
+
+// Multi-session support
+interface Session {
+  id: string
+  pty: any
+  cwd: string
+  label: string
+}
+const sessions = new Map<string, Session>()
+let activeSessionId: string = ''
 
 const isDev = process.env.NODE_ENV !== 'production'
 
@@ -33,20 +41,20 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null
-    killPty()
+    killAllSessions()
   })
 }
 
-function spawnPty(cwd: string) {
-  killPty()
-  currentCwd = cwd
+function generateSessionId(): string {
+  return `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+}
 
-  // Dynamic require because node-pty is a native module
+function spawnSession(cwd: string, label?: string): string {
   const pty = require('node-pty')
-
   const shell = process.platform === 'win32' ? 'powershell.exe' : 'bash'
+  const sessionId = generateSessionId()
 
-  ptyProcess = pty.spawn(shell, [], {
+  const ptyProcess = pty.spawn(shell, [], {
     name: 'xterm-256color',
     cols: 120,
     rows: 30,
@@ -54,13 +62,17 @@ function spawnPty(cwd: string) {
     env: process.env,
   })
 
+  const session: Session = { id: sessionId, pty: ptyProcess, cwd, label: label || path.basename(cwd) }
+  sessions.set(sessionId, session)
+  activeSessionId = sessionId
+
   ptyProcess.onData((data: string) => {
-    mainWindow?.webContents.send('terminal:data', data)
+    mainWindow?.webContents.send('terminal:data', sessionId, data)
   })
 
   ptyProcess.onExit(({ exitCode }: { exitCode: number }) => {
-    mainWindow?.webContents.send('terminal:exit', exitCode)
-    ptyProcess = null
+    mainWindow?.webContents.send('terminal:exit', sessionId, exitCode)
+    sessions.delete(sessionId)
   })
 
   // Write system prompt to temp file to avoid shell quoting issues
@@ -72,10 +84,14 @@ function spawnPty(cwd: string) {
     '- File-Tree: Zeigt Dateien im Arbeitsverzeichnis mit Git-Status.',
     '- Context-Meter: Zeigt Token-Verbrauch.',
     '- Action-Buttons: Approve/Deny/Cancel Buttons die y/n/Ctrl+C senden.',
+    '- Agent-Monitor: Zeigt laufende Sub-Agents.',
+    '- Approval-Queue: Zeigt pending Tool-Approvals.',
+    '- Diff-Viewer: Zeigt Datei-Aenderungen visuell.',
+    '- Multi-Session: Mehrere Sessions gleichzeitig.',
     'Nutze diese Kontextinfos um bessere Antworten zu geben.',
   ].join(' ')
 
-  const tmpFile = path.join(app.getPath('temp'), 'claude-console-prompt.txt')
+  const tmpFile = path.join(app.getPath('temp'), `claude-console-prompt-${sessionId}.txt`)
   fs.writeFileSync(tmpFile, systemPrompt, 'utf-8')
 
   setTimeout(() => {
@@ -84,12 +100,21 @@ function spawnPty(cwd: string) {
       : `claude --append-system-prompt "$(cat '${tmpFile}')"`
     ptyProcess?.write(cmd + '\r')
   }, 500)
+
+  return sessionId
 }
 
-function killPty() {
-  if (ptyProcess) {
-    ptyProcess.kill()
-    ptyProcess = null
+function killSession(sessionId: string) {
+  const session = sessions.get(sessionId)
+  if (session) {
+    session.pty.kill()
+    sessions.delete(sessionId)
+  }
+}
+
+function killAllSessions() {
+  for (const [id] of sessions) {
+    killSession(id)
   }
 }
 
@@ -243,35 +268,38 @@ function saveMemoryFile(cwd: string, fileName: string, content: string): boolean
 }
 
 // === IPC handlers ===
-ipcMain.handle('terminal:start', (_event, cwd: string) => {
-  spawnPty(cwd)
-  return true
+
+// Multi-session terminal management
+ipcMain.handle('session:create', (_event, cwd: string, label?: string) => {
+  const id = spawnSession(cwd, label)
+  return { id, cwd, label: label || path.basename(cwd) }
 })
 
-ipcMain.handle('terminal:write', (_event, data: string) => {
-  if (ptyProcess) {
-    console.log('[CC] terminal:write', JSON.stringify(data))
-    ptyProcess.write(data)
+ipcMain.handle('session:write', (_event, sessionId: string, data: string) => {
+  const session = sessions.get(sessionId)
+  if (session) {
+    session.pty.write(data)
     return true
   }
-  console.log('[CC] terminal:write FAILED - no ptyProcess')
   return false
 })
 
-ipcMain.handle('terminal:resize', (_event, cols: number, rows: number) => {
-  if (ptyProcess) {
-    ptyProcess.resize(cols, rows)
+ipcMain.handle('session:resize', (_event, sessionId: string, cols: number, rows: number) => {
+  const session = sessions.get(sessionId)
+  if (session) {
+    session.pty.resize(cols, rows)
   }
 })
 
-ipcMain.handle('terminal:stop', () => {
-  killPty()
+ipcMain.handle('session:close', (_event, sessionId: string) => {
+  killSession(sessionId)
   return true
 })
 
-ipcMain.handle('terminal:isRunning', () => {
-  return ptyProcess !== null
+ipcMain.handle('session:list', () => {
+  return Array.from(sessions.values()).map(s => ({ id: s.id, cwd: s.cwd, label: s.label }))
 })
+
 
 ipcMain.handle('git:status', (_event, cwd: string) => {
   return getFileTree(cwd)
@@ -336,6 +364,6 @@ ipcMain.handle('memory:delete', (_event, cwd: string, fileName: string) => {
 app.whenReady().then(createWindow)
 
 app.on('window-all-closed', () => {
-  killPty()
+  killAllSessions()
   app.quit()
 })

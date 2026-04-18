@@ -150,7 +150,7 @@ export default function ModeSelector({ activeMode, onChange }: ModeSelectorProps
       {/* Edit popup */}
       {(editingMode || showAdd) && (
         <div style={{
-          position: 'absolute', top: '100%', left: 8, zIndex: 999,
+          position: 'absolute', top: '100%', left: 8,
           background: 'var(--bg-panel)', border: '1px solid var(--accent-blue)',
           borderRadius: 6, padding: 12, minWidth: 320, marginTop: 4,
           boxShadow: '0 4px 16px rgba(0,0,0,0.6)', zIndex: 9999,
