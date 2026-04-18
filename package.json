@@ -19,8 +19,12 @@
     "ai",
     "terminal"
   ],
-  "author": "",
+  "author": "Tschonsen",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Tschonsen/claude-console.git"
+  },
   "devDependencies": {
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.14",
